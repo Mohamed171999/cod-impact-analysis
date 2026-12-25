@@ -1,0 +1,10 @@
+# Only the synthetic sample may be committed
+data/*
+!data/sample_orders.csv
+*.xlsx
+*.parquet
+.env
+.streamlit/secrets.toml
+__pycache__/
+.pytest_cache/
+.venv/
