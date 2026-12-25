@@ -3,49 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Should an online store remove Cash on Delivery?</title>
-<meta name="description" content="Interactive decision model: contribution margin and switching rate after a Cash on Delivery shutdown. Synthetic data.">
+<title>What should an online store do about Cash on Delivery?</title>
+<meta name="description" content="Interactive decision tool: compare Cash on Delivery policies by contribution margin. Synthetic data, or enter your own store's numbers.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
   <header>
     <p class="notice"><strong>Synthetic data.</strong> The numbers show the method, not a real company.</p>
-    <h1>Should an online store remove Cash on Delivery?</h1>
-    <p class="lead">COD orders fail far more often than prepaid orders. But removing COD also removes customers.
-      It pays off only if enough of them switch to another payment method.</p>
+    <h1>What should an online store do about Cash on Delivery?</h1>
+    <p class="lead">COD orders are returned far more often than prepaid orders. A store turned COD off for 72 hours.
+      This page uses that shutdown to compare five COD policies by profit, and lets you enter your own store's numbers.</p>
   </header>
 
-  <section aria-labelledby="h-decision">
-    <h2 id="h-decision">The decision</h2>
-    <form id="inputs" class="inputs">
-      <label>Gross margin (%)<input name="gross_margin" type="number" min="1" max="90" step="1"></label>
-      <label>Outbound shipping (SAR)<input name="outbound_shipping" type="number" min="0" max="200" step="1"></label>
-      <label>Return shipping (SAR)<input name="return_shipping" type="number" min="0" max="200" step="1"></label>
-      <label>COD fee (SAR)<input name="cod_fee" type="number" min="0" max="100" step="1"></label>
-      <label>Profit of a switched order vs prepaid (%)<input name="quality" type="number" min="10" max="100" step="5" value="100"></label>
-      <button type="reset">Reset</button>
-    </form>
-    <p id="verdict" class="verdict" role="status"></p>
-    <dl class="tiles" id="tiles"></dl>
-    <h3>Switching rate against break-even</h3>
-    <div class="chart" id="c-interval"></div>
-    <p class="note">The interval covers sampling noise only, not errors in the cost assumptions.</p>
+  <section aria-labelledby="h-short">
+    <h2 id="h-short">Short answers for the sample store</h2>
+    <dl class="answers" id="answers"></dl>
   </section>
 
-  <section aria-labelledby="h-value">
-    <h2 id="h-value">What is it worth per month?</h2>
-    <form id="scale" class="inputs">
-      <label>COD orders per month<input name="orders" type="number" min="1" max="1000000" step="100" value="4500"></label>
-      <label>Returned orders rescued (%)<input name="rescued" type="number" min="0" max="100" step="5" value="10"></label>
-    </form>
-    <dl class="tiles two" id="value"></dl>
-    <p class="note">Rescued means delivered instead of returned, for example after a confirmation call.
-      The share is a scenario to test, not a forecast, and the cost of the fix is not included.</p>
-  </section>
-
-  <section aria-labelledby="h-demand">
-    <h2 id="h-demand">What happened when COD was off?</h2>
+  <section aria-labelledby="h-demand" id="s-demand">
+    <h2 id="h-demand">1. Did stopping COD hurt sales, and did it hurt profit?</h2>
+    <dl class="tiles" id="shutdown"></dl>
     <p id="demand-text"></p>
     <h3>Orders per hour</h3>
     <div class="legend" aria-hidden="true"><span class="k cod">COD</span><span class="k prepaid">Prepaid</span><span class="k off">COD off</span></div>
@@ -56,14 +34,65 @@
     <details><summary>Show as table</summary><div class="scroll" id="t-gap"></div></details>
   </section>
 
-  <section aria-labelledby="h-quality">
-    <h2 id="h-quality">How do COD orders end?</h2>
+  <section aria-labelledby="h-quality" id="s-quality">
+    <h2 id="h-quality">2. Is the return rate a reason to stop COD?</h2>
     <p id="quality-text"></p>
     <h3>Returned or cancelled, share of orders</h3>
     <div class="inputs"><label>Compare by<select id="by"><option value="method">Payment method</option><option value="city">City</option><option value="courier">Courier</option></select></label></div>
     <div class="legend" aria-hidden="true"><span class="k cod">COD</span><span class="k prepaid">Prepaid</span></div>
     <div class="chart" id="c-quality"></div>
     <details><summary>Show as table</summary><div class="scroll" id="t-quality"></div></details>
+  </section>
+
+  <section aria-labelledby="h-store" id="s-store">
+    <h2 id="h-store">Try your own store</h2>
+    <p>Sections 3 to 6 use these numbers. They start with the sample store. Nothing you type leaves this page.</p>
+    <form id="store">
+      <h3>Costs</h3><div class="inputs" id="f-costs"></div>
+      <details><summary>Orders, returns and switching rate</summary>
+        <h3>COD orders</h3><div class="inputs" id="f-cod"></div>
+        <h3>Prepaid orders</h3><div class="inputs" id="f-prepaid"></div>
+        <h3>COD customers who pay another way when COD is off</h3><div class="inputs" id="f-switch"></div>
+        <p class="note">Never tested this? Enter 0 for low and 100 for high. The page will then show what you need to find out.</p>
+      </details>
+      <button type="reset">Reset to the sample store</button>
+    </form>
+  </section>
+
+  <section aria-labelledby="h-remove" id="s-remove">
+    <h2 id="h-remove">3. Should the store remove COD completely?</h2>
+    <p id="verdict" class="verdict" role="status"></p>
+    <dl class="tiles" id="tiles"></dl>
+    <h3>Switching rate against break-even</h3>
+    <div class="chart" id="c-interval"></div>
+    <p class="note">Removing COD pays off only if the switching rate is above break-even. The interval covers sampling noise, not errors in the costs.</p>
+  </section>
+
+  <section aria-labelledby="h-policy" id="s-policy">
+    <h2 id="h-policy">4. Which COD policy earns the most?</h2>
+    <form id="scenario" class="inputs"></form>
+    <p id="best" class="verdict" role="status"></p>
+    <h3>Change in contribution against today, SAR per month</h3>
+    <div class="chart" id="c-policy"></div>
+    <p class="note">The thin line shows the range from the low to the high switching rate. Do not add the policies together: they affect the same orders.</p>
+    <div class="scroll" id="t-policy"></div>
+  </section>
+
+  <section aria-labelledby="h-where" id="s-where">
+    <h2 id="h-where">5. Where should COD stop?</h2>
+    <dl class="tiles two" id="limits"></dl>
+    <h3>COD orders returned in the sample cities, against the limit</h3>
+    <div class="chart" id="c-where"></div>
+    <p id="where-text"></p>
+    <p class="note">Assumes customers switch at the same rate in every city and at every order value. One short shutdown cannot measure that.</p>
+  </section>
+
+  <section aria-labelledby="h-test" id="s-test">
+    <h2 id="h-test">6. How long should a COD test run?</h2>
+    <dl class="tiles two" id="test"></dl>
+    <p id="test-text"></p>
+    <p class="note">Gives an 80% chance of a clear answer if the switching rate is right and orders vary only by chance.
+      Real stores vary more, so treat it as a minimum and round up to full weeks.</p>
   </section>
 
   <footer><p>Method, limits, tests and the full Python code are in the

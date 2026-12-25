@@ -5,7 +5,7 @@ import pytest
 
 from cod_impact.analytics import failure_risk, load_orders, shutdown_impact, switching_rate
 from cod_impact.config import COD, SAMPLE_CSV, Costs, StudyWindow
-from cod_impact.profit import monthly_value, order_contribution, profit_decision
+from cod_impact.profit import order_contribution
 from cod_impact.sample_data import TRUE_SWITCH_RATE, generate_orders
 
 
@@ -49,16 +49,6 @@ def test_contribution_by_hand():
     assert np.isnan(got[4])
 
 
-@pytest.mark.parametrize("low, high, expected", [
-    (0.1, 0.3, "Keep COD"), (0.99, 1.2, "Remove COD"), (0.3, 1.2, "Not enough evidence")])
-def test_decision_needs_the_whole_interval(low, high, expected):
-    df = pd.DataFrame({"is_cod": [True, False], "status": "Delivered",
-                       "order_value": 200.0, "during_shutdown": False})
-    result = profit_decision(df, {"rate": 0.5, "low": low, "high": high})
-    assert result["break_even"] == pytest.approx(60 / 65)
-    assert result["decision"] == expected
-
-
 def test_loader_drops_extra_columns_and_rejects_duplicates(tmp_path):
     orders = generate_orders().head(50).assign(customer_phone="not needed")
     assert "customer_phone" not in prepared(orders, tmp_path).columns
@@ -69,13 +59,3 @@ def test_loader_drops_extra_columns_and_rejects_duplicates(tmp_path):
 def test_committed_sample_matches_generator():
     assert len(pd.read_csv(SAMPLE_CSV)) == len(generate_orders())
     assert failure_risk(load_orders(SAMPLE_CSV))["ratio"] > 1
-
-
-def test_monthly_value_by_hand():
-    df = pd.DataFrame({"is_cod": [True, True, False], "status": ["Delivered", "Returned", "Delivered"],
-                       "order_value": 200.0, "during_shutdown": False})
-    value = monthly_value(df, {"rate": 0.5, "low": 0.0, "high": 1.0}, cod_orders=100, rescued_share=0.1)
-    # COD earns (60 - 40) / 2 = 10 per order; a switched order earns 65
-    assert value["remove_cod"] == pytest.approx((100 * (32.5 - 10), -1000, 100 * (65 - 10)))
-    # 50 returned orders, 5 rescued, each moves from -40 to +60
-    assert value["rescue_returns"] == pytest.approx(500)

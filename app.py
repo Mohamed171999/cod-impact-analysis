@@ -1,4 +1,4 @@
-"""COD shutdown: demand, substitution, order quality and profit. Run: streamlit run app.py"""
+"""COD shutdown: decision, policies, demand and order quality. Run: streamlit run app.py"""
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -6,7 +6,8 @@ import streamlit as st
 from cod_impact.analytics import (failure_risk, hourly_orders, load_orders, outcome_rates,
                                   segment_failure, shutdown_impact, switching_rate)
 from cod_impact.config import COD, SAMPLE_CSV, STATUSES, Costs, StudyWindow
-from cod_impact.profit import monthly_value, profit_decision
+from cod_impact.policy import Scenario, compare_policies, plan_test, policy_limits, removal_decision
+from cod_impact.profit import store_from_orders
 
 WINDOW = StudyWindow()
 THREE_DAYS = pd.Timedelta(days=3)
@@ -48,14 +49,15 @@ if page == "Decision":
             return_shipping=c.number_input("Return shipping (SAR)", 0.0, 100.0, base.return_shipping),
             cod_fee=d.number_input("COD fee (SAR)", 0.0, 50.0, base.cod_fee))
         quality = st.slider("Profit of a switched order vs a normal prepaid order (%)", 50, 100, 100) / 100
-    result = profit_decision(df, switching, costs, quality)
+    store = store_from_orders(df, switching)
+    result = removal_decision(store, costs, quality)
     message = {"Keep COD": st.success, "Remove COD": st.error}.get(result["decision"], st.warning)
     message(f"**{result['decision']}**")
 
     a, b, c, d = st.columns(4)
-    a.metric("Contribution per COD order", f"{result['cod_per_order']:,.1f} SAR")
-    b.metric("Contribution per prepaid order", f"{result['prepaid_per_order']:,.1f} SAR")
-    has_break_even = pd.notna(result["break_even"])
+    a.metric("Contribution per COD order", f"{result['cod']:,.1f} SAR")
+    b.metric("Contribution per prepaid order", f"{result['prepaid']:,.1f} SAR")
+    has_break_even = result["break_even"] is not None
     c.metric("Break-even switching rate", f"{result['break_even']:.1%}" if has_break_even else "n/a")
     d.metric("Estimated switching rate", f"{switching['rate']:.1%}",
              f"95% interval {switching['low']:.0%} to {switching['high']:.0%}",
@@ -73,21 +75,32 @@ if page == "Decision":
     fig.add_vline(x=result["break_even"] * 100, line_dash="dash", line_color=AMBER,
                   annotation_text="Break-even")
     show(fig, 230, xaxis=dict(title="COD customers who switch (%)", range=[0, 110]))
-    net = result["net_per_100"]
-    st.write(f"Point estimate: for every 100 COD orders, removing COD changes contribution by **{net:+,.0f} SAR**. "
-             "The interval covers sampling noise only, not errors in the cost assumptions.")
+    st.caption("The interval covers sampling noise only, not errors in the cost assumptions.")
 
-    st.subheader("What is it worth per month?")
-    a, b = st.columns(2)
-    monthly_orders = a.number_input("COD orders per month", 100, 1_000_000, 4_500, step=100)
-    rescued = b.slider("Returned COD orders rescued (%)", 0, 50, 10) / 100
-    value = monthly_value(df, switching, costs, quality, monthly_orders, rescued)
-    estimate, low, high = value["remove_cod"]
-    a.metric("Removing COD", f"{estimate:+,.0f} SAR", f"95% interval {low:+,.0f} to {high:+,.0f}",
-             delta_color="off", delta_arrow="off")
-    b.metric("Rescuing returned orders instead", f"{value['rescue_returns']:+,.0f} SAR")
-    st.caption("Rescuing means the order is delivered instead of returned, for example after a confirmation call. "
-               "The rescued share is a scenario to test, not a forecast.")
+    st.subheader("Compare COD policies")
+    base = Scenario()
+    a, b, c, d, e = st.columns(5)
+    scenario = Scenario(
+        customer_fee=a.number_input("Customer COD fee (SAR)", 0.0, 100.0, base.customer_fee),
+        leave_share=b.number_input("Refuse the fee (%)", 0, 100, round(base.leave_share * 100)) / 100,
+        min_value=c.number_input("Minimum COD order (SAR)", 0.0, 1000.0, base.min_value),
+        call_cost=d.number_input("Call cost (SAR)", 0.0, 50.0, base.call_cost),
+        returns_prevented=e.number_input("Returns stopped by call (%)", 0, 100, round(base.returns_prevented * 100)) / 100)
+    values = df.loc[df["is_cod"] & ~df["during_shutdown"], "order_value"]
+    changes = compare_policies(store, values / values.mean(), costs, scenario, quality)
+    names = {"remove": "Remove COD", "fee": "COD fee", "min_value": "Minimum order for COD", "call": "Confirmation call"}
+    table = pd.DataFrame(changes).T.rename(index=names, columns={
+        "rate": "SAR per month", "low": "At low switching rate", "high": "At high switching rate"})
+    st.dataframe(table.sort_values("SAR per month", ascending=False).style.format("{:+,.0f}"), width="stretch")
+    st.caption("Change in contribution against keeping COD as it is. The refusal and call effects are assumptions "
+               "to test. Do not add the policies together: they affect the same orders.")
+
+    limits, test = policy_limits(store, costs, scenario, quality), plan_test(store, costs, quality)
+    show_limit = lambda value, style: "n/a" if value is None else format(value, style)
+    a, b, c = st.columns(3)
+    a.metric("COD does not pay below (SAR)", show_limit(limits["min_order_value"]["rate"], ",.0f"))
+    b.metric("COD does not pay above a return rate of", show_limit(limits["max_return_share"]["rate"], ".1%"))
+    c.metric("Days needed for a clear test", show_limit(test["days"], ",d"))
 
 elif page == "Demand & substitution":
     st.title("What happened when COD was off?")

@@ -1,5 +1,7 @@
-"""Turn order outcomes into contribution margin and a keep / remove rule."""
+"""Turn order outcomes into contribution margin (profit after product, shipping and payment costs)."""
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -20,50 +22,52 @@ def order_contribution(df: pd.DataFrame, costs: Costs = Costs()) -> pd.Series:
         [delivered, returned, -costs.cancel_handling], default=np.nan), index=df.index)
 
 
-def profit_decision(df: pd.DataFrame, switching: dict, costs: Costs = Costs(),
-                    switcher_quality: float = 1.0) -> dict:
-    """Compare the profit COD earns today with the profit kept if it is removed.
+@dataclass(frozen=True)
+class Group:
+    """COD or prepaid orders described by three numbers any store can look up."""
 
-    Break-even switching rate = profit per COD order / profit per switched order.
-    switcher_quality scales the profit of a switched order against today's prepaid order;
-    use less than 1 if switchers are expected to return or cancel more.
-    """
-    if switcher_quality <= 0:
-        raise ValueError("switcher_quality must be positive.")
+    returned: float     # share of orders
+    cancelled: float    # share of orders
+    order_value: float  # average SAR of a delivered order
+
+    @property
+    def delivered(self) -> float:
+        return 1 - self.returned - self.cancelled
+
+
+@dataclass(frozen=True)
+class Store:
+    cod: Group
+    prepaid: Group
+    cod_orders: float      # per month
+    prepaid_orders: float  # per month
+    switch: float          # share of COD customers who pay another way when COD is off
+    switch_low: float
+    switch_high: float
+
+
+def delivered_profit(costs: Costs, is_cod: bool, order_value):
+    fee = costs.cod_fee if is_cod else order_value * costs.prepaid_fee
+    return order_value * costs.gross_margin - costs.outbound_shipping - fee
+
+
+def contribution(group: Group, costs: Costs, is_cod: bool, order_value=None):
+    """Average contribution per order. Same result as the mean of order_contribution."""
+    value = group.order_value if order_value is None else order_value
+    return (group.delivered * delivered_profit(costs, is_cod, value)
+            - group.returned * (costs.outbound_shipping + costs.return_shipping)
+            - group.cancelled * costs.cancel_handling)
+
+
+def store_from_orders(df: pd.DataFrame, switching: dict) -> Store:
+    """Summarise the order file, using final orders placed while COD was available."""
     normal = df[~df["during_shutdown"]]
-    average = order_contribution(normal, costs).groupby(normal["is_cod"]).mean()
-    cod, switched = average[True], average[False] * switcher_quality
-    result = {"cod_per_order": cod, "prepaid_per_order": average[False]}
-    if switched <= 0:
-        return result | {"break_even": np.nan, "net_per_100": np.nan,
-                         "decision": "Prepaid orders lose money: fix unit economics first"}
-    break_even = cod / switched
-    if switching["high"] < break_even:
-        decision = "Keep COD"
-    elif switching["low"] > break_even:
-        decision = "Remove COD"
-    else:
-        decision = "Not enough evidence"
-    return result | {"break_even": break_even, "decision": decision,
-                     "net_per_100": 100 * (switching["rate"] * switched - cod)}
-
-
-def monthly_value(df: pd.DataFrame, switching: dict, costs: Costs = Costs(), switcher_quality: float = 1.0,
-                  cod_orders: float = 1000, rescued_share: float = 0.10) -> dict:
-    """Scale the findings to SAR per month for a given number of COD orders.
-
-    remove_cod: change in contribution if COD is removed (point estimate, low, high).
-    rescue_returns: gain if rescued_share of returned COD orders were delivered instead,
-    assuming a rescued order earns the same as today's average delivered COD order.
-    """
-    result = profit_decision(df, switching, costs, switcher_quality)
-    switched = result["prepaid_per_order"] * switcher_quality
-    cod = df[df["is_cod"] & ~df["during_shutdown"] & df["status"].ne("Pending")]
-    by_status = order_contribution(cod, costs).groupby(cod["status"]).mean()
-    gain_per_rescue = by_status.get("Delivered", 0.0) - by_status.get("Returned", 0.0)
-    returned = cod_orders * cod["status"].eq("Returned").mean()
-    return {
-        "remove_cod": tuple(cod_orders * (switching[k] * switched - result["cod_per_order"])
-                            for k in ("rate", "low", "high")),
-        "rescue_returns": returned * rescued_share * gain_per_rescue,
-    }
+    days = normal["order_time"].dt.normalize().nunique()
+    groups, monthly = {}, {}
+    for is_cod, orders in normal.groupby("is_cod"):
+        final = orders[orders["status"].ne("Pending")]
+        groups[is_cod] = Group(final["status"].eq("Returned").mean(), final["status"].eq("Cancelled").mean(),
+                               final.loc[final["status"].eq("Delivered"), "order_value"].mean())
+        monthly[is_cod] = round(len(orders) / days * 30, -2)
+    return Store(groups[True], groups[False], monthly[True], monthly[False],
+                 switching["rate"], switching["low"], switching["high"])
