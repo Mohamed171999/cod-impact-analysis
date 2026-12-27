@@ -46,4 +46,8 @@ th:first-child, td:first-child { text-align: left; }
 #store button { width: auto; margin-top: 16px; } #store h3 { margin-top: 16px; }
 #t-policy td { white-space: normal; text-align: left; vertical-align: top; min-width: 130px; }
 #t-policy th { text-align: left; } #t-policy td:nth-child(2) { white-space: nowrap; }
+.k.mark::before { background: var(--text); height: 4px; vertical-align: 3px; }
+.part { margin: 36px 0 12px; color: var(--muted); } .part strong { color: var(--text); }
+.words td, .words th { white-space: normal; text-align: left; min-width: 90px; }
+section { scroll-margin-top: 12px; }
 @media (max-width: 520px) { section { padding: 18px 14px; } }

@@ -1,6 +1,10 @@
-# Only the synthetic sample may be committed
+# Only the synthetic files may be committed
 data/*
-!data/sample_orders.csv
+!data/orders.csv
+!data/cod_orders.csv
+!data/new_orders.csv
+!data/call_test.csv
+call_list.csv
 *.xlsx
 *.parquet
 .env

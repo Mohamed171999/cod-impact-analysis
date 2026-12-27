@@ -22,7 +22,13 @@ class Scenario:
     leave_share: float = 0.15        # ASSUMPTION: COD customers who refuse the fee
     min_value: float = 110.0         # SAR, no COD below this order value
     call_cost: float = 2.0           # SAR per COD order
-    returns_prevented: float = 0.30  # ASSUMPTION: returns stopped before shipping by a call
+    returns_prevented: float = 0.30  # ASSUMPTION until call_test.py: returns stopped before shipping by a call
+
+
+def call_from(costs: Costs = Costs(), scenario: Scenario = Scenario()) -> float:
+    """Call an order when its chance of a return is above this. There, a call saves exactly what it costs."""
+    worth = scenario.returns_prevented * costs.stopped_return
+    return scenario.call_cost / worth if worth > 0 else math.inf
 
 
 def _switch_points(store: Store) -> dict:
@@ -45,7 +51,18 @@ def removal_decision(store: Store, costs: Costs = Costs(), quality: float = 1.0)
     return result | {"break_even": break_even, "decision": decision}
 
 
-def compare_policies(store: Store, value_shape, costs: Costs = Costs(), scenario: Scenario = Scenario(),
+def risky_calls(store: Store, risks, costs: Costs, scenario: Scenario) -> tuple[float, float]:
+    """Share of the COD orders that the model calls, and the share of orders that are called and would come back.
+
+    risks: the predicted chance of each tested order and whether it came back. Another return rate moves both in proportion.
+    """
+    chance, returned = np.asarray(risks, float).T
+    scale = store.cod.returned / returned.mean()
+    called = chance * scale > call_from(costs, scenario)
+    return called.mean(), (returned * called).mean() * scale
+
+
+def compare_policies(store: Store, value_shape, risks, costs: Costs = Costs(), scenario: Scenario = Scenario(),
                      quality: float = 1.0) -> dict:
     """Change in contribution, SAR per month, at the switching estimate and at both interval ends.
 
@@ -58,24 +75,22 @@ def compare_policies(store: Store, value_shape, costs: Costs = Costs(), scenario
     small = small[small < scenario.min_value]
     small_cod = contribution(store.cod, costs, True, small).mean() if share else 0.0
     small_switched = contribution(store.prepaid, costs, False, small).mean() * quality if share else 0.0
-    call = (store.cod.returned * scenario.returns_prevented * _saved_per_stopped_return(costs)
-            - scenario.call_cost)
+    stopped = scenario.returns_prevented * costs.stopped_return
+    call = store.cod.returned * stopped - scenario.call_cost
+    called, caught = risky_calls(store, risks, costs, scenario)
     fee, leave = scenario.customer_fee * store.cod.delivered, scenario.leave_share
 
-    changes = {"remove": {}, "fee": {}, "min_value": {}, "call": {}}
+    changes = {"remove": {}, "fee": {}, "min_value": {}, "call": {}, "risky_call": {}}
     for point, s in _switch_points(store).items():
         changes["remove"][point] = store.cod_orders * (s * switched - cod)
         changes["fee"][point] = store.cod_orders * ((1 - leave) * fee + leave * (s * switched - cod))
         changes["min_value"][point] = store.cod_orders * share * (s * small_switched - small_cod)
         changes["call"][point] = store.cod_orders * call
+        changes["risky_call"][point] = store.cod_orders * (caught * stopped - called * scenario.call_cost)
     return changes
 
 
-def _saved_per_stopped_return(costs: Costs) -> float:
-    return costs.outbound_shipping + costs.return_shipping - costs.cancel_handling
-
-
-def policy_limits(store: Store, costs: Costs = Costs(), scenario: Scenario = Scenario(),
+def policy_limits(store: Store, risks, costs: Costs = Costs(), scenario: Scenario = Scenario(),
                   quality: float = 1.0) -> dict:
     """The value of each unknown at which a policy stops paying off. None means no limit was found."""
     cod = contribution(store.cod, costs, True)
@@ -103,12 +118,15 @@ def policy_limits(store: Store, costs: Costs = Costs(), scenario: Scenario = Sce
         return min(1 - cancelled, max(0.0, limit))
 
     points = _switch_points(store)
+    called, caught = risky_calls(store, risks, costs, scenario)
     return {
         "max_leave": {k: max_leave(s) for k, s in points.items()},
         "max_leave_no_switch": max_leave(0.0),
         "min_order_value": {k: min_order_value(s) for k, s in points.items()},
         "max_return_share": {k: max_return_share(s) for k, s in points.items()},
-        "max_call_cost": store.cod.returned * scenario.returns_prevented * _saved_per_stopped_return(costs),
+        "max_call_cost": store.cod.returned * scenario.returns_prevented * costs.stopped_return,
+        # The same calls lose money if they stop a smaller share of the returns than this.
+        "min_prevented": called * scenario.call_cost / (caught * costs.stopped_return) if caught * costs.stopped_return > 0 else None,
     }
 
 

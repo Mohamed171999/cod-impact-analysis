@@ -12,8 +12,10 @@ import pandas as pd
 
 from .analytics import (failure_risk, hourly_orders, load_orders, outcome_rates, segment_failure,
                         shutdown_impact, switching_rate)
-from .config import ROOT, SAMPLE_CSV, Costs, StudyWindow
-from .policy import Scenario, shutdown_profit
+from .call_test import measured
+from .calls import calls_report
+from .config import ORDERS_CSV, ROOT, Costs, StudyWindow
+from .policy import shutdown_profit
 from .profit import store_from_orders
 
 DATA_JS = ROOT / "docs" / "data.js"
@@ -22,6 +24,19 @@ PREFIX = "const DATA = "
 
 def _round(values: dict) -> dict:
     return {k: round(float(v), 6) for k, v in values.items()}
+
+
+def _tidy(value):
+    """Plain numbers, rounded, so the file is small and does not change with the computer."""
+    if isinstance(value, dict):
+        return {k: _tidy(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_tidy(v) for v in value]
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, (int, np.integer)):
+        return int(value)
+    return round(float(value), 6) if isinstance(value, (float, np.floating)) else value
 
 
 def value_shape(df: pd.DataFrame) -> list[float]:
@@ -33,7 +48,7 @@ def value_shape(df: pd.DataFrame) -> list[float]:
 
 def page_data() -> dict:
     window = StudyWindow()
-    df = load_orders(SAMPLE_CSV, window)
+    df = load_orders(ORDERS_CSV, window)
     three_days = pd.Timedelta(days=3)
     hourly = hourly_orders(df, window).loc[window.stop - three_days: window.resume + three_days]
     impact, switching = shutdown_impact(df, window), switching_rate(df, window)
@@ -43,7 +58,7 @@ def page_data() -> dict:
     summary = {k: _round(v) if isinstance(v, dict) else round(float(v), 6) for k, v in asdict(store).items()}
     return {
         "costs": asdict(Costs()),
-        "scenario": asdict(Scenario()),
+        "scenario": asdict(measured()),
         "store": summary,
         "valueShape": value_shape(df),
         "window": {"stop": window.stop.isoformat(), "resume": window.resume.isoformat()},
@@ -58,6 +73,7 @@ def page_data() -> dict:
         "segments": {by: [{"name": r[by], "group": r["group"], "orders": int(r["orders"]),
                            "rate": round(r["failure_rate"], 6)}
                           for r in segment_failure(df, by).to_dict("records")] for by in ("city", "courier")},
+        "calls": _tidy(calls_report(store.cod_orders)),
     }
 
 

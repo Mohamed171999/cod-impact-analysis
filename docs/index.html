@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>What should an online store do about Cash on Delivery?</title>
-<meta name="description" content="Interactive decision tool: compare Cash on Delivery policies by contribution margin. Synthetic data, or enter your own store's numbers.">
+<meta name="description" content="Compare Cash on Delivery policies by profit, and use machine learning to predict which orders to call before shipping. Synthetic data, or enter your own store's numbers.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,8 +12,9 @@
   <header>
     <p class="notice"><strong>Synthetic data.</strong> The numbers show the method, not a real company.</p>
     <h1>What should an online store do about Cash on Delivery?</h1>
-    <p class="lead">COD orders are returned far more often than prepaid orders. A store turned COD off for 72 hours.
-      This page uses that shutdown to compare five COD policies by profit, and lets you enter your own store's numbers.</p>
+    <p class="lead">Cash on Delivery (COD) orders are returned far more often than prepaid orders. This page uses a 72-hour shutdown to
+      compare what a store can do about it, by profit. Then a machine learning model predicts which orders will come back,
+      so the store calls only those before shipping, and a test checks that the call works.</p>
   </header>
 
   <section aria-labelledby="h-short">
@@ -21,6 +22,7 @@
     <dl class="answers" id="answers"></dl>
   </section>
 
+  <p class="part"><strong>Part 1.</strong> The policy</p>
   <section aria-labelledby="h-demand" id="s-demand">
     <h2 id="h-demand">1. Did stopping COD hurt sales, and did it hurt profit?</h2>
     <dl class="tiles" id="shutdown"></dl>
@@ -88,11 +90,58 @@
   </section>
 
   <section aria-labelledby="h-test" id="s-test">
-    <h2 id="h-test">6. How long should a COD test run?</h2>
+    <h2 id="h-test">6. How long should a COD shutdown test run?</h2>
     <dl class="tiles two" id="test"></dl>
     <p id="test-text"></p>
     <p class="note">Gives an 80% chance of a clear answer if the switching rate is right and orders vary only by chance.
       Real stores vary more, so treat it as a minimum and round up to full weeks.</p>
+  </section>
+
+  <p class="part"><strong>Part 2.</strong> The calls</p>
+  <section aria-labelledby="h-calls" id="s-calls">
+    <h2 id="h-calls">7. Which orders are worth a call before shipping?</h2>
+    <p id="calls-text"></p>
+    <h3>Earned each month by each way of choosing, SAR</h3>
+    <div class="chart" id="c-ways"></div>
+    <div class="scroll" id="t-ways"></div>
+    <p class="note" id="ways-note"></p>
+    <h3>The weaker the call, the more the choice matters</h3>
+    <div class="scroll" id="t-effect"></div>
+    <h3>Can the prediction be trusted?</h3>
+    <p id="groups-text"></p>
+    <div class="legend" aria-hidden="true"><span class="k cod">Returned</span><span class="k mark">Predicted</span></div>
+    <div class="chart" id="c-groups"></div>
+    <details><summary>Show as table</summary><div class="scroll" id="t-groups"></div></details>
+    <details><summary>How the model was built</summary>
+      <p id="build-text"></p>
+      <h3>Questions before the model</h3>
+      <div class="scroll words" id="t-ask"></div>
+      <h3>One fact at a time</h3>
+      <p id="add-text"></p>
+      <div class="scroll" id="t-add"></div>
+      <h3>The returns that the model misses</h3>
+      <p id="miss-text"></p>
+      <div class="scroll" id="t-miss"></div>
+      <h3>What one fact does to the predicted chance</h3>
+      <div class="scroll" id="t-effects"></div>
+      <p class="note">These facts help to predict. They do not prove what causes a return.</p>
+    </details>
+  </section>
+
+  <section aria-labelledby="h-calltest" id="s-calltest">
+    <h2 id="h-calltest">8. Does the call work, and does it pay?</h2>
+    <p id="calltest-text"></p>
+    <dl class="tiles" id="calltest"></dl>
+    <h3>Risky orders returned</h3>
+    <div class="chart" id="c-calltest"></div>
+    <p id="calltest-decision"></p>
+    <p class="note" id="calltest-note"></p>
+  </section>
+
+  <section aria-labelledby="h-list" id="s-list">
+    <h2 id="h-list">9. Who should the store call today?</h2>
+    <p id="list-text"></p>
+    <div class="scroll" id="t-list"></div>
   </section>
 
   <footer><p>Method, limits, tests and the full Python code are in the
@@ -101,6 +150,7 @@
 <div id="tip" role="tooltip" hidden></div>
 <script src="data.js"></script>
 <script src="calculator.js"></script>
+<script src="calls.js"></script>
 <script src="page.js"></script>
 </body>
 </html>

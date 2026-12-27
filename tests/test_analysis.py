@@ -4,9 +4,9 @@ import pandas as pd
 import pytest
 
 from cod_impact.analytics import failure_risk, load_orders, shutdown_impact, switching_rate
-from cod_impact.config import COD, SAMPLE_CSV, Costs, StudyWindow
+from cod_impact.config import COD, COD_CSV, ORDERS_CSV, Costs, StudyWindow
 from cod_impact.profit import order_contribution
-from cod_impact.sample_data import TRUE_SWITCH_RATE, generate_orders
+from cod_impact.sample_data import TRUE_SWITCH_RATE, generate_orders, whole_store
 
 
 def prepared(orders, tmp_path, window=StudyWindow()):
@@ -57,5 +57,19 @@ def test_loader_drops_extra_columns_and_rejects_duplicates(tmp_path):
 
 
 def test_committed_sample_matches_generator():
-    assert len(pd.read_csv(SAMPLE_CSV)) == len(generate_orders())
-    assert failure_risk(load_orders(SAMPLE_CSV))["ratio"] > 1
+    window, orders, saved = StudyWindow(), whole_store(), pd.read_csv(ORDERS_CSV)
+    fresh = orders[orders["order_time"].between(window.start, window.end, inclusive="left")]
+    assert saved["order_id"].tolist() == fresh["order_id"].tolist()
+    assert saved["status"].tolist() == fresh["status"].tolist()
+    assert failure_risk(load_orders(ORDERS_CSV))["ratio"] > 1
+
+
+def test_all_files_describe_the_same_orders():
+    study, cod = pd.read_csv(ORDERS_CSV), pd.read_csv(COD_CSV).set_index("order_id")
+    study = study[study["payment_method"].eq(COD)].set_index("order_id")
+    same = cod.loc[study.index]
+    for column in ("order_time", "status", "order_value", "city"):
+        assert same[column].tolist() == study[column].tolist()
+    window = StudyWindow()
+    in_window = pd.to_datetime(cod["order_time"]).between(window.start, window.end, inclusive="left")
+    assert in_window.sum() == len(study)

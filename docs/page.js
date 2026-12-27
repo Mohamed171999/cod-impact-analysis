@@ -58,7 +58,7 @@ document.addEventListener("focusin", (e) => {
 });
 
 // ---- inputs. Each field: [name, label, min, max, step, default]. Percent fields are divided by 100 when read.
-const S = DATA.store, K = DATA.costs, X = DATA.scenario;
+const S = DATA.store, K = DATA.costs, X = DATA.scenario, C = DATA.calls;
 const r1 = (v) => Math.round(v * 10) / 10;
 const FIELDS = {
   "f-costs": [
@@ -87,8 +87,8 @@ const FIELDS = {
     ["customer_fee", "Customer COD fee (SAR)", 0, 500, 1, X.customer_fee],
     ["leave_share%", "COD customers who refuse the fee (%)", 0, 100, 1, X.leave_share * 100],
     ["min_value", "Minimum order for COD (SAR)", 0, 100000, 5, X.min_value],
-    ["call_cost", "Confirmation call cost (SAR)", 0, 500, 0.5, X.call_cost],
-    ["returns_prevented%", "Returns stopped by the call (%)", 0, 100, 1, X.returns_prevented * 100]],
+    ["call_cost", "Cost of one call (SAR)", 0, 500, 0.5, X.call_cost],
+    ["returns_prevented%", "Returns that a call stops (%)", 0, 100, 0.1, X.returns_prevented * 100]],
 };
 const inputs = {};
 for (const [id, fields] of Object.entries(FIELDS)) for (const [name, label, min, max, step, value] of fields) {
@@ -107,14 +107,14 @@ const readAll = (names) => Object.fromEntries(names.map((n) => [n, read(n)]));
 const group = (p) => ({ returned: read(p + "_returned"), cancelled: read(p + "_cancelled"), order_value: read(p + "_value") });
 
 // The sample store is evaluated with unrounded numbers, so an untouched page matches Python exactly.
-const SAMPLE = evaluate(S, K, X, 1, DATA.valueShape);
+const SAMPLE = evaluate(S, K, X, 1, DATA.valueShape, C.risks);
 function current() {
   const scenario = readAll(Object.keys(X)), touched = [...$("store").querySelectorAll("input")].some((f) => f.value !== f.defaultValue);
-  if (!touched) return { store: S, scenario, r: evaluate(S, K, scenario, 1, DATA.valueShape) };
+  if (!touched) return { store: S, scenario, r: evaluate(S, K, scenario, 1, DATA.valueShape, C.risks) };
   const s = read("switch");
   const store = { cod: group("cod"), prepaid: group("prepaid"), ...readAll(["cod_orders", "prepaid_orders"]),
     switch: s, switch_low: Math.min(s, read("switch_low")), switch_high: Math.max(s, read("switch_high")) };
-  return { store, scenario, r: evaluate(store, readAll(Object.keys(K)), scenario, read("quality"), DATA.valueShape) };
+  return { store, scenario, r: evaluate(store, readAll(Object.keys(K)), scenario, read("quality"), DATA.valueShape, C.risks) };
 }
 const sar = (v) => `${signed(v)} SAR`;
 const range = (o, f) => (Math.abs(o.high - o.low) < 1e-9 ? "" : `${f(Math.min(o.low, o.high))} to ${f(Math.max(o.low, o.high))}`);
@@ -123,29 +123,37 @@ function policies({ scenario: x, r }) {
   const l = r.limits, v = l.min_order_value;
   const refuse = l.max_leave.rate === null ? "No limit: customers who leave are worth more as prepaid"
     : `Loses money if more than ${share(Math.min(1, l.max_leave.rate))} refuse the fee (${l.max_leave_no_switch === null ? "no limit" : share(Math.min(1, l.max_leave_no_switch))} if none of them switch)`;
+  const same = Math.abs(x.returns_prevented - X.returns_prevented) < 1e-9, stops = C.test.stopped;
+  const effect = same ? `Measured in section 8: a call stops ${share(x.returns_prevented, 0)} of returns (${share(stops.low, 0)} to ${share(stops.high, 0)})`
+    : `Assumption: a call stops ${share(x.returns_prevented, 0)} of returns`;
   return [
     { name: `COD fee of ${int(x.customer_fee)} SAR`, change: r.changes.fee, limit: refuse, basis: `Assumption: ${share(x.leave_share, 0)} refuse` },
-    { name: "Confirmation call before shipping", change: r.changes.call, limit: `Loses money if a call costs more than ${l.max_call_cost.toFixed(1)} SAR`,
-      basis: `Assumption: ${share(x.returns_prevented, 0)} of returns stopped` },
     { name: `No COD below ${int(x.min_value)} SAR`, change: r.changes.min_value,
       limit: v.rate === null ? "No order value makes COD better" : `Pays off for orders below ${int(v.rate)} SAR`,
       basis: `Switching rate, same for small orders. Affects ${share(r.smallShare, 0)} of COD orders` },
+    { name: "Call the risky orders (model)", change: r.changes.risky_call,
+      limit: l.min_prevented === null ? "No order is worth a call" : `Loses money if a call stops less than ${share(l.min_prevented)} of returns`,
+      basis: r.calledShare ? `Calls ${share(r.calledShare, 0)} of COD orders: a predicted chance above ${share(r.callFrom, 0)}. ${effect}` : effect },
+    { name: "Call every COD order", change: r.changes.call, limit: `Loses money if a call costs more than ${l.max_call_cost.toFixed(1)} SAR`, basis: effect },
     { name: "Remove COD", change: r.changes.remove, limit: r.breakEven === null ? "Prepaid orders lose money" : `Pays off if more than ${share(r.breakEven)} switch`, basis: "Switching rate" },
   ];
 }
 
 function drawAnswers() {
   const d = DATA.shutdown, r = SAMPLE, l = r.limits;
+  const [everyone, , model] = C.ways, stops = C.test.stopped;
   const rows = [
-    ["Did stopping COD hurt sales?", `Yes. Sales value was ${share(-d.sales)} below expected, but estimated profit only ${share(-d.profit)}.`],
-    ["Is the return rate a reason to stop COD?", `Not alone. COD fails ${DATA.risk.ratio.toFixed(1)} times as often and still earns ${r.cod.toFixed(1)} SAR per order.`],
-    ["Should the store remove COD?", `${r.decision}. ${share(r.breakEven, 0)} of COD customers would have to switch, and about ${share(S.switch, 0)} did.`],
-    ["Which policy looks best?", `A COD fee of ${X.customer_fee} SAR, if fewer than ${share(l.max_leave_no_switch, 0)} to ${share(l.max_leave.rate, 0)} of COD customers refuse it. That share needs a test.`],
-    ["Where should COD stop?", `On small orders: below about ${int(l.min_order_value.low)} SAR, COD earns less than the customers who would switch.`],
-    ["How long should the next test run?", `At least ${r.test.days} days. A 3-day test was often too short in simulations.`]];
-  $("answers").replaceChildren(...rows.map(([q, a]) => {
-    const box = document.createElement("div"), dt = document.createElement("dt"), dd = document.createElement("dd");
-    dt.textContent = q; dd.textContent = a; box.append(dt, dd);
+    ["s-demand", "Did stopping COD hurt sales?", `Yes. Sales value was ${share(-d.sales)} below expected, but estimated profit only ${share(-d.profit)} (${signedShare(d.profit_low)} to ${signedShare(d.profit_high)}).`],
+    ["s-quality", "Is the return rate a reason to stop COD?", `Not alone. COD fails ${DATA.risk.ratio.toFixed(1)} times as often and still earns ${r.cod.toFixed(1)} SAR per order.`],
+    ["s-remove", "Should the store remove COD?", `${r.decision}. ${share(r.breakEven, 0)} of COD customers would have to switch, and about ${share(S.switch, 0)} did (${share(S.switch_low, 0)} to ${share(S.switch_high, 0)}).` + (r.decision === "Not enough evidence" ? " Keep COD until a longer test." : "")],
+    ["s-policy", "Which policy looks best?", `A COD fee of ${X.customer_fee} SAR, if fewer than ${share(l.max_leave_no_switch, 0)} to ${share(l.max_leave.rate, 0)} of COD customers refuse it. That share still needs a test.`],
+    ["s-where", "Where should COD stop?", `On small orders: below about ${int(l.min_order_value.low)} SAR, COD earns less than the customers who would switch.`],
+    ["s-test", "How long should the next shutdown test run?", `At least ${r.test.days} days. A 3-day test was often too short in simulations.`],
+    ["s-calls", "Which orders are worth a call before shipping?", `Those with a predicted chance of a return above ${share(C.from, 0)}, about half of them. That earns ${int(model.value)} SAR a month, against ${int(everyone.value)} for calling everyone.`],
+    ["s-calltest", "Does the call work?", `Yes. In a ${C.test.days}-day test it stopped ${share(stops.value, 0)} of the returns (${share(stops.low, 0)} to ${share(stops.high, 0)}).`]];
+  $("answers").replaceChildren(...rows.map(([section, q, a]) => {
+    const box = document.createElement("div"), dt = document.createElement("dt"), dd = document.createElement("dd"), link = document.createElement("a");
+    link.href = `#${section}`; link.textContent = q; dt.append(link); dd.textContent = a; box.append(dt, dd);
     return box;
   }));
 }
@@ -343,9 +351,10 @@ function drawDemand() {
     "The rate matters only after costs. It is also a difference between groups, not proof that COD causes returns: customers choose their own payment method.";
 }
 
-function drawAll() { drawHourly(); drawGap(); drawQuality(); drawModel(); }
+function drawAll() { drawHourly(); drawGap(); drawQuality(); drawModel(); drawCalls(); }
 drawAnswers();
 drawDemand();
+writeCalls();
 for (const form of [$("store"), $("scenario")]) {
   form.addEventListener("input", drawModel);
   form.addEventListener("submit", (e) => e.preventDefault());
